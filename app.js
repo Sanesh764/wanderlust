@@ -15,6 +15,7 @@ const flash = require("connect-flash");
 const passport = require("passport");
 const LocalStrategy = require("passport-local");
 const User = require("./models/user.js");
+const { verifyCloudinaryConnection } = require("./cloudConfig.js");
 
 
 
@@ -41,6 +42,32 @@ async function main() {
     serverSelectionTimeoutMS: 5000,
   });
 }
+
+async function verifyMapboxConnection() {
+  const token = process.env.MAP_TOKEN;
+  if (!token) {
+    console.warn("Mapbox not configured (missing MAP_TOKEN)");
+    return false;
+  }
+  try {
+    const res = await fetch(
+      `https://api.mapbox.com/tokens/v2?access_token=${encodeURIComponent(token)}`
+    );
+    const data = await res.json();
+    if (res.ok && data && data.code === "TokenValid") {
+      console.log("connected to Mapbox");
+      return true;
+    }
+    console.error("Mapbox connection failed:", (data && data.code) || res.status);
+    return false;
+  } catch (err) {
+    console.error("Mapbox connection failed:", err.message);
+    return false;
+  }
+}
+
+verifyCloudinaryConnection();
+verifyMapboxConnection();
 
 app.engine("ejs", ejsMate);
 app.set("view engine", "ejs");
@@ -105,7 +132,7 @@ app.use("/listings", listingRouter);
 app.use("/listings/:id/reviews", reviewRouter);
 app.use("/", userRouter);
 
-app.all("*", (req, res, next) => {
+app.use((req, res, next) => {
   next(new ExpressError(404, "page not found!"));
 });
 

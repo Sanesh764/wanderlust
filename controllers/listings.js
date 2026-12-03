@@ -1,5 +1,8 @@
-const { response } = require("express");
 const Listing = require("../models/listing");
+const { cloudinary } = require("../cloudConfig.js");
+
+const DEFAULT_IMAGE_URL =
+  "https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=800&q=60";
 
 // Display all listings with search and category filters
 module.exports.index = async (req, res) => {
@@ -102,18 +105,24 @@ module.exports.showListing = async (req, res) => {
 
 // Create a new listing
 module.exports.createListing = async (req, res, next) => {
-  // Get uploaded image information from Cloudinary/Multer
-  let url = req.file.path;
-  let filename = req.file.filename;
-
   // Create listing from form data
   const newListing = new Listing(req.body.listing);
 
   // Set current logged-in user as owner
   newListing.owner = req.user._id;
 
-  // Save image details
-  newListing.image = { url, filename };
+  // Save uploaded image details from Cloudinary/Multer or use fallback
+  if (req.file) {
+    newListing.image = {
+      url: req.file.path,
+      filename: req.file.filename,
+    };
+  } else {
+    newListing.image = {
+      url: DEFAULT_IMAGE_URL,
+      filename: "default_listing_image",
+    };
+  }
 
   // Save listing to database
   await newListing.save();
@@ -136,11 +145,10 @@ module.exports.renderEditForm = async (req, res) => {
   }
 
   // Generate resized image URL for preview
-  let originalImageUrl = listing.image.url;
-  originalImageUrl = originalImageUrl.replace(
-    "/upload",
-    "/upload/w_250"
-  );
+  let originalImageUrl = listing.image?.url || "";
+  if (originalImageUrl) {
+    originalImageUrl = originalImageUrl.replace("/upload", "/upload/w_250");
+  }
 
   res.render("listings/edit.ejs", {
     listing,
@@ -160,12 +168,20 @@ module.exports.updateListing = async (req, res) => {
 
   // Update image if a new file is uploaded
   if (typeof req.file !== "undefined") {
+    const oldFilename = listing.image?.filename;
     let url = req.file.path;
     let filename = req.file.filename;
 
     listing.image = { url, filename };
-
     await listing.save();
+
+    if (oldFilename && oldFilename !== "default_listing_image") {
+      try {
+        await cloudinary.uploader.destroy(oldFilename);
+      } catch (err) {
+        console.warn("Could not delete previous Cloudinary image:", err.message);
+      }
+    }
   }
 
   req.flash("success", "Listing Updated!");
@@ -179,6 +195,14 @@ module.exports.destroyListing = async (req, res) => {
 
   // Delete listing from database
   let deletedListing = await Listing.findByIdAndDelete(id);
+
+  if (deletedListing?.image?.filename && deletedListing.image.filename !== "default_listing_image") {
+    try {
+      await cloudinary.uploader.destroy(deletedListing.image.filename);
+    } catch (err) {
+      console.warn("Could not delete Cloudinary image:", err.message);
+    }
+  }
 
   console.log(deletedListing);
 

@@ -27,9 +27,9 @@ const listingSchema = new Schema({
     ref: "User",
   },
 });
-listingSchema.post("findOneAndDelete", async (Listing) => {
-  if (Listing) {
-    await Review.deleteMany({ _id: { $in: Listing.required } });
+listingSchema.post("findOneAndDelete", async (listing) => {
+  if (listing) {
+    await Review.deleteMany({ _id: { $in: listing.reviews } });
   }
 });
 
